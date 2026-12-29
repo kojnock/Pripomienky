@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-title" content="Pripomienky">
+<title>Pripomienky</title>
+<meta name="claude:search" content="Jednoduché pripomienky do mobilu. Zapíšeš text, dátum a čas a pridáš udalosť do kalendára v iPhone. Zoznam sa ukladá v prehliadači.">
+<style>
+:root{--bg:#eef3f1;--card:#fff;--ink:#142a2e;--mute:#566b6f;--line:#c9d6d3;--acc:#0b6e69;--on:#fff;--due:#a84300;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1d20;--card:#172a2e;--ink:#e6f0ee;--mute:#9db3b5;--line:#2f474b;--acc:#55c7bd;--on:#06211f;--due:#ffa868;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1d20;--card:#172a2e;--ink:#e6f0ee;--mute:#9db3b5;--line:#2f474b;--acc:#55c7bd;--on:#06211f;--due:#ffa868;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+main{max-width:30rem;margin:0 auto;padding:1.25rem 1rem 3rem}
+h1{margin:0 0 1rem;font-size:1.9rem}
+label{display:block;font-size:.9rem;color:var(--mute);margin-bottom:.75rem}
+input{display:block;width:100%;min-width:0;margin-top:.25rem;padding:.7rem;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px}
+.row{display:grid;grid-template-columns:1.3fr 1fr;gap:.75rem}
+button{font:inherit;padding:.6rem .9rem;border-radius:8px;border:1px solid var(--acc);background:none;color:var(--acc);cursor:pointer}
+button.main{background:var(--acc);color:var(--on)}
+#add{width:100%}
+#msg{color:var(--due);min-height:1.5em;margin:.4rem 0}
+ul{list-style:none;padding:0;margin:0}
+li{background:var(--card);border-left:5px solid var(--acc);padding:.8rem;margin-bottom:.7rem;overflow-wrap:anywhere}
+li.due{border-color:var(--due)}
+li.due time{color:var(--due);font-weight:700}
+time{display:block;color:var(--mute);font-size:.9rem}
+.act{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Pripomienky</h1>
+<label>Čo ti mám pripomenúť?<input id="t" maxlength="200"></label>
+<div class="row">
+<label>Dátum<input id="d" type="date"></label>
+<label>Čas<input id="c" type="time"></label>
+</div>
+<button id="add" class="main">Uložiť pripomienku</button>
+<p id="msg" role="status"></p>
+<ul id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id),KEY='pripomienky';
+let items=[];
+try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){$('msg').textContent='Prehliadač nedovolil uloženie. Po zatvorení sa zoznam stratí.'}};
+const p=n=>String(n).padStart(2,'0');
+const stamp=x=>x.getFullYear()+p(x.getMonth()+1)+p(x.getDate())+'T'+p(x.getHours())+p(x.getMinutes())+'00';
+const utc=x=>x.toISOString().replace(/[-:]|\.\d{3}/g,'');
+const esc=t=>t.replace(/[\\;,]/g,'\\$&').replace(/\r?\n/g,'\\n');
+function toCalendar(i){
+  const s=new Date(i.when);
+  const data=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Pripomienky//SK','BEGIN:VEVENT','UID:'+Date.now()+'@pripomienky','DTSTAMP:'+utc(new Date()),'DTSTART:'+utc(s),'DTEND:'+utc(new Date(s.getTime()+900000)),'SUMMARY:'+esc(i.text),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+esc(i.text),'TRIGGER:PT0M','END:VALARM','END:VEVENT','END:VCALENDAR',''].join('\r\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([data],{type:'text/calendar;charset=utf-8'}));
+  a.download='pripomienka-'+stamp(s)+'.ics';
+  document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
+function draw(){
+  const ul=$('list');ul.textContent='';
+  items.sort((a,b)=>a.when.localeCompare(b.when));
+  if(!items.length){ul.innerHTML='<li>Zatiaľ tu nič nie je. Napíš prvú pripomienku.</li>';return}
+  for(const i of items){
+    const li=document.createElement('li'),due=new Date(i.when)<=new Date();
+    if(due)li.className='due';
+    const b=document.createElement('strong');b.textContent=i.text;
+    const t=document.createElement('time');t.textContent=(due?'Už je čas: ':'')+new Date(i.when).toLocaleString('sk-SK',{dateStyle:'medium',timeStyle:'short'});
+    const a=document.createElement('div');a.className='act';
+    const g=document.createElement('button');g.className='main';g.textContent='Pridať do kalendára';g.onclick=()=>toCalendar(i);
+    const x=document.createElement('button');x.textContent='Vymazať';
+    x.onclick=()=>{items=items.filter(o=>o!==i);save();draw()};
+    a.append(g,x);li.append(b,t,a);ul.append(li);
+  }
+}
+$('add').onclick=()=>{
+  const text=$('t').value.trim(),d=$('d').value,c=$('c').value;
+  if(!text||!d||!c){$('msg').textContent='Vyplň text, dátum aj čas.';return}
+  if(new Date(d+'T'+c)<=new Date()){$('msg').textContent='Tento čas už uplynul. Vyber neskorší.';return}
+  $('msg').textContent='Uložené. Ťukni na „Pridať do kalendára“, aby prišlo upozornenie.';
+  items.push({text,when:d+'T'+c});$('t').value='';save();draw();
+};
+draw();setInterval(draw,20000);
+</script>
+</body>
+</html>
